@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import FileUploader from '../components/FileUploaderProps';
 import { Button } from 'primereact/button';
@@ -15,6 +15,14 @@ const HomePage = () => {
   const [nombresFile, setNombresFile] = useState<string | null>(null);
   const navigate = useNavigate();
   const toast = useRef<Toast>(null);
+  const blobUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    localStorage.removeItem('imagenPublicacion');
+    return () => {
+      if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
+    };
+  }, []);
 
   const fetchImage = async () => {
     if (!url) return;
@@ -24,9 +32,6 @@ const HomePage = () => {
       const data = await res.json();
       const img = data.data.image?.url || null;
       setImageUrl(img);
-      if (img) {
-        localStorage.setItem('imagenPublicacion', img);
-      }
     } catch (error) {
       setImageUrl(null);
     }
@@ -35,21 +40,40 @@ const HomePage = () => {
 
   const handleImageUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const result = e.target?.result as string;
-        setImageUrl(result);
-        localStorage.setItem('imagenPublicacion', result);
-        toast.current?.show({ 
-          severity: 'success', 
-          summary: '¡Imagen cargada!', 
-          detail: 'Imagen subida exitosamente', 
-          life: 3000 
-        });
-      };
-      reader.readAsDataURL(file);
-    }
+    if (!file) return;
+
+    // Revocar blob URL anterior si existe
+    if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
+
+    const blobUrl = URL.createObjectURL(file);
+    blobUrlRef.current = blobUrl;
+
+    // Mostrar preview inmediatamente con el blob URL — sin procesar nada, sin memoria extra
+    setImageUrl(blobUrl);
+    toast.current?.show({ severity: 'success', summary: '¡Imagen cargada!', detail: 'Imagen subida exitosamente', life: 3000 });
+
+    // Comprimir en segundo plano para pasar la imagen a SorteoPage.
+    const tempImg = new Image();
+    tempImg.onload = () => {
+      try {
+        const MAX = 600;
+        let { width, height } = tempImg;
+        if (width > MAX || height > MAX) {
+          const ratio = Math.min(MAX / width, MAX / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(tempImg, 0, 0, width, height);
+        const compressed = canvas.toDataURL('image/jpeg', 0.7);
+        setImageUrl(compressed);
+      } catch { /* canvas no disponible */ }
+    };
+    tempImg.src = blobUrl;
   };
 
   const handleInstagramFile = (fileContent: string | File) => {
@@ -115,7 +139,6 @@ const handleFacebookFile = (fileContent: string | File) => {
       localStorage.setItem('comentarios', facebookFile || '');
       localStorage.setItem('plataforma', 'facebook');
     } else if (platform === 'ambos') {
-      // Guardar ambos archivos y plataforma especial
       localStorage.setItem('comentarios_instagram', instagramFile || '');
       localStorage.setItem('comentarios_facebook', facebookFile || '');
       localStorage.setItem('plataforma', 'ambos');
@@ -123,7 +146,7 @@ const handleFacebookFile = (fileContent: string | File) => {
       localStorage.setItem('lista_nombres', nombresFile || '');
       localStorage.setItem('plataforma', 'nombres');
     }
-    navigate('/sorteo');
+    navigate('/sorteo', { state: { imageUrl: imageUrl?.startsWith('blob:') ? null : imageUrl } });
   };
 
   const onlyInstagram = !!instagramFile && !facebookFile && !nombresFile;
@@ -139,12 +162,12 @@ const handleFacebookFile = (fileContent: string | File) => {
         <img
           src="/images/LOGO-FACILÍSIMO-.png"
           alt="Facilísimo Logo"
-          className="mx-auto max-h-36 drop-shadow-2xl mb-4 select-none"
+          className="hidden md:block mx-auto max-h-36 drop-shadow-2xl mb-4 select-none"
           draggable={false}
         />
-        <h1 className="text-5xl font-extrabold text-white mb-3 tracking-tight drop-shadow-lg">Sorteos Facilísimo</h1>
-        <p className="text-xl text-blue-100 mb-2 font-medium">Sorteos aleatorios de forma fácil, rápida y transparente. La suerte decide.</p>
-        <p className="text-base text-blue-200">Pega el enlace de tu publicación o carga el listado, previsualiza la imagen y selecciona al ganador de manera completamente aleatoria.</p>
+        <h1 className="font-extrabold text-white mb-3 tracking-tight drop-shadow-lg whitespace-nowrap" style={{ fontSize: '2.5rem' }}>Sorteos Facilísimo</h1>
+        <p className="text-blue-100 mb-2 font-medium" style={{ fontSize: '1rem' }}>Sorteos aleatorios de forma fácil, rápida y transparente. La suerte decide.</p>
+        <p className="text-blue-200" style={{ fontSize: '1rem' }}>Pega el enlace de tu publicación o carga el listado, previsualiza la imagen y selecciona al ganador de manera completamente aleatoria.</p>
       </div>
 
       {/* Card central */}
